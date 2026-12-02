@@ -1,6 +1,6 @@
 # 법원경매 데이터 수집기
 
-법원경매 부동산을 조건으로 찾고, 상세를 확인하고, 수집한 자료를 Excel·CSV·JSONL로 저장합니다. **SIONLAB 제작 · MIT · Python 3.11+ · v0.2.1**
+법원경매 부동산을 조건으로 찾고, 상세를 확인하고, 수집한 자료를 Excel·CSV·JSONL로 저장합니다. **SIONLAB 제작 · MIT · Python 3.11+ · v0.2.2**
 
 유료 AI·API 키·Supabase·개인 작업 환경 없이 CLI와 Python으로 실행할 수 있습니다. 원하는 지역을 선택해 데이터를 수집하고 파일로 받을 수 있습니다.
 
@@ -13,10 +13,10 @@ flowchart LR
 
 ## 설치
 
-[GitHub 릴리스](https://github.com/solid-hwan/court-auction-collector/releases/tag/v0.2.1)의 ZIP과 SHA-256 파일을 받아 해시를 확인하고 압축을 풉니다. PyPI 배포는 하지 않습니다.
+제공받은 ZIP은 함께 제공된 SHA-256과 대조한 뒤 압축을 풉니다. 아래 명령은 0.2.2 ZIP 기준입니다. GitHub에서 받은 파일의 버전은 [릴리스 목록](https://github.com/solid-hwan/court-auction-collector/releases)에서 확인하세요.
 
 ```bash
-cd court-auction-mcp-0.2.1
+cd court-auction-mcp-0.2.2
 python3 setup-lab.py
 .venv/bin/python -m court_auction_mcp coverage
 .venv/bin/court-auction-mcp codes
@@ -107,6 +107,8 @@ court-auction-mcp export --job-id seoul-oct --name seoul-oct-export
 - 차단·CAPTCHA·`ipcheck=false`·403/429는 즉시 멈추고 같은 DB에서 이후 요청도 막습니다. IP·브라우저·새 DB로 우회하지 마세요. 자동 차단 해제 기능은 없습니다.
 - 5xx·일시적 네트워크 오류만 최대 한 번 재시도합니다. 점검·형식 변경·식별자 불일치·반복 페이지는 별도 상태로 보존합니다.
 - `complete`는 관측한 페이지 끝에 도달했다는 뜻입니다. 실시간 원본의 누락 없는 스냅샷을 보장하지 않습니다. 전체 건수가 변하면 `source_changed`와 `partial=true`로 남깁니다.
+
+내보내기에는 `collect`가 만든 작업 ID를 사용합니다. 단건 검색·상세 요청의 ID는 호출 기록 조회용입니다.
 
 출력에는 `records.xlsx`, 보기용 `overview.csv`, 복원용 `records.csv`, `records.jsonl`, `manifest.json`과 `지역별/` 폴더가 포함됩니다. `지역별/지역목록.csv`에서 원하는 지역 폴더를 찾으세요. 각 지역 폴더에도 Excel·CSV·JSONL이 저장됩니다. 기존 출력 폴더는 덮어쓰지 않습니다. Excel의 `Overview`에는 지역·주소·용도와 조건검증 상태, 자동 필터·행 고정·숫자 가격 열이 있으며, `records`·`long_values`는 복원용, `Collection`은 수집 범위·완료 여부입니다. 빈 금액은 0이 아니며 원문과 누락 이유를 함께 확인하세요. 긴 CSV를 Python으로 읽을 때는 기본 필드 길이 제한이 있으므로 아래 복원 함수를 사용합니다.
 

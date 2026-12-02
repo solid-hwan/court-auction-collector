@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+import unicodedata
 import zipfile
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -18,19 +19,21 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(a['sha256'],b['sha256'])
             with zipfile.ZipFile(a['archive']) as z:
                 names=z.namelist()
+                self.assertTrue(all(unicodedata.is_normalized("NFC", name) for name in names))
                 self.assertFalse(any(('/.venv/' in n or '__pycache__' in n or '.sqlite' in n or '/.git/' in n or n.endswith('.env')) for n in names))
-                prefix='court-auction-mcp-0.2.1/'
+                prefix=Path(a['archive']).stem+'/'
                 manifest=json.loads(z.read(prefix+'SOURCE_MANIFEST.json'))
                 for name,digest in manifest['files'].items():
                     self.assertEqual(hashlib.sha256(z.read(prefix+name)).hexdigest(),digest)
                 self.assertIn(prefix+'examples/synthetic.json',names)
                 self.assertIn(prefix+'LICENSE',names)
+                self.assertIn(prefix+'지역별/지역찾기-가이드.md',names)
 
     def test_docs_links_exist_and_no_personal_runtime_paths(self):
         import re
         for path in [ROOT/'README.md',ROOT/'AGENTS.md',ROOT/'CLAUDE.md',ROOT/'NOTICE.md',*list((ROOT/'docs').glob('*.md'))]:
             text=path.read_text()
-            self.assertNotIn('/home/kkhwan/',text)
+            self.assertNotRegex(text, r'/(?:home|Users)/[^/\s]+/')
             for link in re.findall(r'\]\(([^)]+)\)',text):
                 if '://' not in link and not link.startswith('#'):
                     self.assertTrue((path.parent/link.split('#')[0]).exists(),(path,link))

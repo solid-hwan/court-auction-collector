@@ -208,7 +208,7 @@ def map_search(body, q, page):
     records = [map_item(row,q['court']) for row in rows]
     for record in records:
         record['filter_check'] = check_filters(record,q)
-    return {'ok':True,'status':'empty' if not rows else 'page','records':records,'page':page,'page_size':q['page_size'],'read_count':len(rows), 'source_total_count':total,'source_total_raw':scalar(total_raw),'source_total_reason':None if total is not None else ('missing_source_value' if total_raw in (None,'') else 'invalid_source_value'),'query':q,'snapshot_guarantee':False,'usage_filter_scope':'sale_item_with_associated_objects','filters_verified':all(not r['filter_check']['unverified'] for r in records)}
+    return {'ok':True,'status':'empty' if not rows else 'page','records':records,'page':page,'page_size':q['page_size'],'read_count':len(rows), 'source_total_count':total,'source_total_raw':scalar(total_raw),'source_total_reason':None if total is not None else ('missing_source_value' if total_raw in (None,'') else 'invalid_source_value'),'query':q,'snapshot_guarantee':False,'usage_filter_scope':'sale_item_with_associated_objects','filters_verified':bool(records) and all(not r['filter_check']['unverified'] for r in records)}
 
 
 BASIC_FIELDS = ('cortOfcCd','csNo','csNm','csRcptYmd','csCmdcYmd','csProgStatCd','csUltmtYmd','mvprpRletDvsCd')

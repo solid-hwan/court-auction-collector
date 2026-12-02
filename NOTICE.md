@@ -14,7 +14,7 @@ Copyright (c) 2026 SIONLAB. 이 패키지 코드는 MIT 라이선스입니다.
 
 자동차·사진·관계인·권리분석 코드와 회피 목적 헤더·재시도 방식은 가져오지 않았습니다. 새 구현에는 원본 프로젝트 환경 경로·인증값이 없습니다. 코드 출처 목록에 있는 프로젝트 이름은 의존성을 뜻하지 않습니다.
 
-의존성은 httpx(BSD-3-Clause), httpcore(BSD-3-Clause), h11(MIT), anyio(MIT), idna(BSD-3-Clause), certifi(MPL-2.0), openpyxl(MIT), et-xmlfile(MIT), typing-extensions(PSF-2.0)입니다. 빌드 도구 setuptools(MIT)·wheel(MIT)을 사용합니다. ZIP은 라이브러리 바이너리를 재배포하지 않으며 설치 시 각 배포본의 라이선스가 함께 설치됩니다.
+의존성은 httpx(BSD-3-Clause), httpcore(BSD-3-Clause), h11(MIT), anyio(MIT), idna(BSD-3-Clause), certifi(MPL-2.0), openpyxl(MIT), et-xmlfile(MIT), typing-extensions(PSF-2.0)입니다. 빌드에는 setuptools 84.2.1(MIT), wheel 0.48.0(MIT), packaging 26.4(Apache-2.0 또는 BSD-2-Clause)를 사용합니다. ZIP은 라이브러리 바이너리를 재배포하지 않으며 설치 시 각 배포본의 라이선스가 함께 설치됩니다.
 
 법원 사이트 원자료의 권리·이용 조건은 이 코드의 MIT 라이선스와 별개입니다. 이 도구가 원자료의 재배포 권한을 부여하지 않습니다. 비공식 내부 JSON 연동이며 법원 공식 오픈API가 아닙니다. [법원 이용안내](https://openapi.scourt.go.kr/kgso202m01.do)는 2026-10-26 확인 시 일반 오픈API를 추후 업데이트 예정으로 설명합니다. 실제 입찰 전 [대한민국법원 법원경매정보](https://www.courtauction.go.kr) 원문을 다시 확인하세요.
 

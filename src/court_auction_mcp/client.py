@@ -4,6 +4,7 @@ import re
 import json
 import time
 import httpx
+from . import __version__
 from .models import AuctionError
 
 BASE = 'https://www.courtauction.go.kr'
@@ -31,7 +32,7 @@ class Client:
         self.store, self.job_id = store, job_id
         self.clock, self.sleep = clock, sleep
         self.http = httpx.Client(transport=transport, timeout=25, follow_redirects=False,
-            headers={'User-Agent':'court-auction-mcp/0.2.1 (+https://github.com/solid-hwan/court-auction-collector)', 'Accept-Language':'ko-KR'})
+            headers={'User-Agent':f'court-auction-mcp/{__version__} (+https://github.com/solid-hwan/court-auction-collector)', 'Accept-Language':'ko-KR'})
         self.ready = False
         self.stopped = False
 

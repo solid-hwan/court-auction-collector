@@ -3,6 +3,8 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+from court_auction_mcp.export import export_records
 import httpx
 from court_auction_mcp import AuctionService
 from court_auction_mcp.client import Client
@@ -129,6 +131,54 @@ class CollectionTests(unittest.TestCase):
     def test_false_empty_with_positive_total_not_complete(self):
         r=self.service(lambda r:httpx.Response(200,json=search([],100))).collect('a',QUERY)
         self.assertEqual(r['status'],'source_changed'); self.assertEqual(r['reason'],'early_end_before_total')
+
+    def test_overlap_with_missing_unique_row_and_legacy_complete(self):
+        pages = [[item(), item(mok=2)], [item(mok=2), item(mok=3)], []]
+        def handler(request):
+            page = json.loads(request.content)['dma_pageInfo']['pageNo']
+            return httpx.Response(200, json=search(pages[page - 1], 4))
+
+        service = self.service(handler)
+        result = service.collect('overlap', QUERY, max_pages=3)
+        self.assertEqual((result['read_count'], result['saved_count'], result['total']), (4, 3, 4))
+        self.assertEqual((result['status'], result['partial']), ('source_changed', True))
+        # 이전 버전에 저장된 같은 모양의 완료 작업도 상태와 manifest에 반영한다.
+        service.store.mark('overlap', 'complete')
+        self.assertEqual(service.status('overlap')['reason'], 'early_end_before_total')
+        exported = service.export('overlap')
+        manifest = json.loads((Path(exported['directory'])/'manifest.json').read_text())
+        self.assertTrue(manifest['collection']['partial'])
+
+    def test_export_rows_and_metadata_from_same_snapshot(self):
+        writer = self.service(self.handler)
+        reader = self.service(self.handler)
+        first = writer.collect('job', QUERY)
+        self.assertEqual(first['saved_count'], 2)
+        with reader.store.connect() as db:
+            db.execute('PRAGMA journal_mode=WAL')
+
+        def resume_and_export(rows, destination, state, **kwargs):
+            self.assertEqual(writer.collect('job')['saved_count'], 3)
+            return export_records(rows, destination, state, **kwargs)
+
+        with patch('court_auction_mcp.service.export_records', side_effect=resume_and_export):
+            result = reader.export('job')
+        destination = Path(result['directory'])
+        manifest = json.loads((destination/'manifest.json').read_text())
+        self.assertEqual(manifest['collection']['saved_count'], 2)
+        self.assertEqual(manifest['rows'], 2)
+        self.assertEqual(len((destination/'records.jsonl').read_text().splitlines()), 2)
+        self.assertEqual(reader.status('job')['status'], 'complete')
+
+    def test_single_page_contradictions_and_valid_empty_page(self):
+        service = self.service(lambda request: httpx.Response(200, json=search([], 4)))
+        failed = service.search(QUERY, page=1)
+        self.assertFalse(failed['ok'])
+        self.assertEqual(failed['reason'], 'source_changed')
+        self.assertEqual(service.status(failed['request_id'])['status'], 'source_changed')
+        empty = service.search(QUERY, page=3)
+        self.assertEqual(empty['status'], 'empty')
+        self.assertFalse(empty['filters_verified'])
 
     def test_limit_reservation_survives_crash(self):
         st=Store(self.path/'crash.sqlite3'); st.create('a',query(QUERY),1); st.reserve('a',1000)

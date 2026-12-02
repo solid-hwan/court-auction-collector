@@ -6,6 +6,7 @@ import sqlite3
 import uuid
 from importlib.resources import files
 from pathlib import Path
+from . import __version__
 from .models import AuctionError, COURTS, REGIONS, USES, query as validate_query, court_id, case_id, display_case, positive, search_body, map_search, map_detail
 from .store import Store
 from .client import Client
@@ -38,7 +39,7 @@ class AuctionService:
 
     def coverage(self):
         live=json.loads(files(__package__).joinpath('live_verification.json').read_text('utf-8'))
-        return {'ok':True,'version':'0.2.1','integration':'unofficial_internal_json','supported':['codes','search','detail_15A','collect','status','export_jsonl_csv_xlsx','resume','district_codes_live','region_folders','guide'], 'excluded':['15B','photos','documents','vehicles','onbid','rights_analysis','investment_advice','bidding'], 'minimum_interval_seconds':3,'default_max_calls':10,'live_verification':live}
+        return {'ok':True,'version':__version__,'integration':'unofficial_internal_json','supported':['codes','search','detail_15A','collect','status','export_jsonl_csv_xlsx','resume','district_codes_live','region_folders','guide'], 'excluded':['15B','photos','documents','vehicles','onbid','rights_analysis','investment_advice','bidding'], 'minimum_interval_seconds':3,'default_max_calls':10,'live_verification':live}
 
     def _single(self, kind, q, max_calls, operation):
         positive(max_calls,'max_calls')
@@ -59,7 +60,17 @@ class AuctionService:
     def search(self, query, page=1, max_calls=10):
         q=validate_query(query)
         positive(page,'page')
-        return self._single('search',{'query':q,'page':page},max_calls,lambda c:map_search(c.search(search_body(q,page)),q,page))
+        def search_page(client):
+            result = map_search(client.search(search_body(q, page)), q, page)
+            total = result['source_total_count']
+            if total is not None:
+                offset = (page - 1) * q['page_size']
+                expected = min(q['page_size'], max(0, total - offset))
+                if result['read_count'] != expected:
+                    raise AuctionError('source_changed')
+            return result
+
+        return self._single('search', {'query':q,'page':page}, max_calls, search_page)
 
     def detail(self, court, case, max_calls=10):
         court=court_id(court)
@@ -98,11 +109,11 @@ class AuctionService:
         return self.store.status(job_id)
 
     def export(self, job_id, name=None):
-        state=self.store.status(job_id)
-        name=name or job_id+'-'+uuid.uuid4().hex[:8]
-        if not isinstance(name,str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,100}',name):
-            raise AuctionError('invalid_export_name')
-        return export_records(self.store.records(job_id),self.export_root/name,state,by_region=True)
+        with self.store.export_snapshot(job_id) as (state, records):
+            name = name or job_id+'-'+uuid.uuid4().hex[:8]
+            if not isinstance(name,str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,100}',name):
+                raise AuctionError('invalid_export_name')
+            return export_records(records, self.export_root/name, state, by_region=True)
 
     def call(self, name, arguments=None):
         methods={'codes':self.codes,'search':self.search,'detail':self.detail,'collect':self.collect,'status':self.status,'export':self.export,'coverage':self.coverage}

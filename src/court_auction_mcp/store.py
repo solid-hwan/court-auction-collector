@@ -68,16 +68,25 @@ class Store:
 
     def status(self, job_id):
         with self.connect() as db:
-            row = db.execute('SELECT * FROM jobs WHERE id=?',(job_id,)).fetchone()
-            if row is None:
-                raise AuctionError('job_not_found')
-            out = dict(row)
-            out['query'] = json.loads(out['query'])
-            out['saved_count'] = db.execute('SELECT COUNT(*) FROM records WHERE job_id=?',(job_id,)).fetchone()[0]
-            out['unverified_count'] = db.execute("SELECT COUNT(*) FROM records WHERE job_id=? AND COALESCE(json_extract(data,'$.filter_check.status'),'unverified')!='verified'",(job_id,)).fetchone()[0]
-            out['filters_verified'] = out['saved_count']>0 and out['unverified_count']==0
-            out['failures'] = [dict(r) for r in db.execute('SELECT page,reason,at FROM failures WHERE job_id=? ORDER BY at DESC LIMIT 20',(job_id,))]
-            out['host_blocked'] = db.execute('SELECT blocked FROM control WHERE id=1').fetchone()[0]
+            db.execute('BEGIN')
+            return self._read_status(db, job_id)
+
+    def _read_status(self, db, job_id):
+        row = db.execute('SELECT * FROM jobs WHERE id=?',(job_id,)).fetchone()
+        if row is None:
+            raise AuctionError('job_not_found')
+        out = dict(row)
+        out['query'] = json.loads(out['query'])
+        out['saved_count'] = db.execute('SELECT COUNT(*) FROM records WHERE job_id=?',(job_id,)).fetchone()[0]
+        out['unverified_count'] = db.execute("SELECT COUNT(*) FROM records WHERE job_id=? AND COALESCE(json_extract(data,'$.filter_check.status'),'unverified')!='verified'",(job_id,)).fetchone()[0]
+        out['filters_verified'] = out['saved_count']>0 and out['unverified_count']==0
+        out['failures'] = [dict(r) for r in db.execute('SELECT page,reason,at FROM failures WHERE job_id=? ORDER BY at DESC LIMIT 20',(job_id,))]
+        out['host_blocked'] = db.execute('SELECT blocked FROM control WHERE id=1').fetchone()[0]
+        # 이전 버전이 읽은 행 수만으로 완료한 작업도 같은 기준으로 표시한다.
+        if out['kind'] == 'collect' and out['status'] == 'complete':
+            mismatch = self._total_mismatch(out['saved_count'], out['total'])
+            if mismatch:
+                out.update(status='source_changed', reason=mismatch)
         out.update(ok=True,job_id=out.pop('id'),partial=out['status']!='complete',snapshot_guarantee=False)
         return out
 
@@ -133,6 +142,12 @@ class Store:
                 page = db.execute('SELECT next_page FROM jobs WHERE id=?',(job_id,)).fetchone()[0]
                 db.execute('INSERT INTO failures VALUES(?,?,?,?)',(job_id,page,reason,time.time()))
 
+    @staticmethod
+    def _total_mismatch(saved, total):
+        if total is None or saved == total:
+            return None
+        return 'early_end_before_total' if saved < total else 'saved_count_exceeds_total'
+
     def save_page(self, job_id, result):
         records = result['records']
         # 순서만 바꿔 돌려준 페이지도 반복으로 감지한다.
@@ -151,13 +166,35 @@ class Store:
             db.execute('INSERT INTO pages VALUES(?,?,?,?)',(job_id,result['page'],fingerprint,result['source_total_count']))
             # totalCnt는 변할 수 있으므로 짧은/빈 페이지를 실제 종료 근거로 사용한다.
             end = result['read_count'] < result['page_size']
-            inconsistent = end and result['source_total_count'] is not None and result['source_total_count'] > job['read_count'] + result['read_count']
-            status = 'source_changed' if end and (changed or inconsistent) else ('complete' if end else 'running')
-            reason = 'early_end_before_total' if inconsistent else ('source_total_changed' if changed else None)
+            reason = 'source_total_changed' if changed else None
+            status = 'running'
+            if end:
+                saved = db.execute('SELECT COUNT(*) FROM records WHERE job_id=?', (job_id,)).fetchone()[0]
+                reason = self._total_mismatch(saved, result['source_total_count']) or reason
+                status = 'source_changed' if reason else 'complete'
             db.execute('UPDATE jobs SET next_page=?,status=?,reason=?,read_count=read_count+?,total=?,total_reason=?,total_changed=? WHERE id=?',
                        (result['page']+1,status,reason,result['read_count'],result['source_total_count'],result['source_total_reason'],int(changed),job_id))
 
+    @staticmethod
+    def _rows(db, job_id):
+        for row in db.execute('SELECT data FROM records WHERE job_id=? ORDER BY key', (job_id,)):
+            yield json.loads(row[0])
+
     def records(self, job_id):
         with self.connect() as db:
-            for row in db.execute('SELECT data FROM records WHERE job_id=? ORDER BY key',(job_id,)):
-                yield json.loads(row[0])
+            yield from self._rows(db, job_id)
+
+    @contextmanager
+    def export_snapshot(self, job_id):
+        with self.connect() as db:
+            db.execute('BEGIN')
+            state = self._read_status(db, job_id)
+            if state['kind'] != 'collect':
+                raise AuctionError('export_requires_collection_job')
+
+            def rows():
+                yield from self._rows(db, job_id)
+                # 행을 모두 읽으면 Excel 조립과 해시 계산 중에도 수집을 재개할 수 있다.
+                db.commit()
+
+            yield state, rows()

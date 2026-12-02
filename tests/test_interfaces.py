@@ -64,6 +64,32 @@ class InterfaceTests(unittest.TestCase):
         wb.close()
         self.assertEqual(self.service.call('export',{'job_id':'example','name':'long'})['reason'],'export_destination_exists')
 
+    def test_single_request_ids_cannot_export_empty_files(self):
+        for result in (self.service.search(QUERY), self.service.detail('B000210', '2099타경123')):
+            self.assertTrue(result['ok'])
+            exported = execute(['export', '--job-id', result['request_id']], self.service)
+            self.assertEqual(exported, {'ok':False, 'reason':'export_requires_collection_job'})
+        self.assertFalse(self.service.export_root.exists())
+
+    def test_mcp_limit_applies_to_entire_utf8_response_line(self):
+        # 개별 결과는 1MiB보다 작아도 두 필드에 들어간 전송 응답은 커질 수 있다.
+        data = {'ok':True, 'request_id':'fixture', 'text':'가'*185000}
+        messages = [
+            {'jsonrpc':'2.0', 'id':1, 'method':'initialize',
+             'params':{'protocolVersion':'2025-11-25', 'capabilities':{}, 'clientInfo':{}}},
+            {'jsonrpc':'2.0', 'method':'notifications/initialized'},
+            {'jsonrpc':'2.0', 'id':2, 'method':'tools/call', 'params':{'name':'auction_search'}},
+        ]
+        stream = io.StringIO()
+        with patch.object(self.service, 'call', return_value=data):
+            serve(self.service, io.StringIO('\n'.join(map(json.dumps, messages))), stream)
+        line = stream.getvalue().splitlines(keepends=True)[-1]
+        self.assertLessEqual(len(line.encode('utf-8')), 1024 * 1024)
+        actual = json.loads(line)['result']
+        self.assertTrue(actual['isError'])
+        self.assertEqual(actual['structuredContent']['reason'], 'mcp_response_limit')
+        self.assertEqual(actual['structuredContent']['request_id'], 'fixture')
+
     def test_export_partial_metadata(self):
         self.service.collect('example',QUERY)
         self.service.store.mark('example','call_limit','call_limit')

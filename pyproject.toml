@@ -1,10 +1,10 @@
 [build-system]
-requires = ["setuptools==80.9.0", "wheel==0.45.1"]
+requires = ["setuptools==84.2.1", "wheel==0.48.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "court-auction-mcp"
-version = "0.2.1"
+version = "0.2.2"
 description = "법원경매 데이터 수집기 — 부동산 검색·수집·재개·Excel 출력"
 requires-python = ">=3.11"
 license = "MIT"

@@ -1,7 +1,10 @@
 """MCP 2025-11-25 stdio tools. 표준 출력에 줄 단위 JSON-RPC만 쓴다."""
 import json
 import sys
+from . import __version__
 from .models import QUERY_FIELDS
+
+MAX_RESPONSE_BYTES = 1024 * 1024
 
 QUERY_PROPERTIES={k:{'type':['string','null']} for k in ('court','region','district','usage_mid','usage_small')}
 QUERY_PROPERTIES.update({k:{'type':'string','description':'YYYY-MM-DD'} for k in ('start','end')})
@@ -44,8 +47,33 @@ def error(identifier,code,message):
     return {'jsonrpc':'2.0','id':identifier,'error':{'code':code,'message':message}}
 
 
+def tool_response(identifier, data):
+    content = [{'type':'text', 'text':json.dumps(data, ensure_ascii=False)}]
+    return {'jsonrpc':'2.0', 'id':identifier,
+            'result':{'content':content, 'structuredContent':data, 'isError':data.get('ok') is False}}
+
+
+def response_line(output):
+    line = json.dumps(output, ensure_ascii=False) + '\n'
+    if len(line.encode('utf-8')) <= MAX_RESPONSE_BYTES:
+        return line
+
+    data = output.get('result', {}).get('structuredContent')
+    if isinstance(data, dict):
+        limit = {'ok':False, 'reason':'mcp_response_limit', 'request_id':data.get('request_id'),
+                 'message':'검색은 페이지 크기를 줄이거나 collect 후 export를 사용하세요.'}
+        line = json.dumps(tool_response(output['id'], limit), ensure_ascii=False) + '\n'
+        if len(line.encode('utf-8')) <= MAX_RESPONSE_BYTES:
+            return line
+    return json.dumps(error(None, -32600, 'Response exceeds byte limit')) + '\n'
+
+
 def serve(service, stdin=None, stdout=None):
-    stdin=stdin or sys.stdin; stdout=stdout or sys.stdout
+    if stdout is None:
+        stdout = sys.stdout
+        if hasattr(stdout, 'reconfigure'):
+            stdout.reconfigure(encoding='utf-8', newline='\n')
+    stdin = stdin or sys.stdin
     initialized=False; ready=False
     for line in stdin:
         try:
@@ -70,7 +98,7 @@ def serve(service, stdin=None, stdout=None):
                 output=error(identifier,-32602,'Invalid initialization params')
             else:
                 initialized=True; ready=False
-                output={'jsonrpc':'2.0','id':identifier,'result':{'protocolVersion':'2025-11-25','capabilities':{'tools':{'listChanged':False}},'serverInfo':{'name':'court-auction-mcp','version':'0.2.1'},'instructions':'비공식 연동. partial/reason과 coverage를 확인하세요. 차단 후 재요청·우회 금지.'}}
+                output={'jsonrpc':'2.0','id':identifier,'result':{'protocolVersion':'2025-11-25','capabilities':{'tools':{'listChanged':False}},'serverInfo':{'name':'court-auction-mcp','version':__version__},'instructions':'비공식 연동. partial/reason과 coverage를 확인하세요. 차단 후 재요청·우회 금지.'}}
         elif method=='ping':
             output={'jsonrpc':'2.0','id':identifier,'result':{}}
         elif not ready:
@@ -82,11 +110,8 @@ def serve(service, stdin=None, stdout=None):
                 output=error(identifier,-32602,'Unknown tool')
             else:
                 data=call(service,params['name'],params.get('arguments',{}))
-                encoded=json.dumps(data,ensure_ascii=False)
-                if len(encoded.encode('utf-8'))>1024*1024:
-                    data={'ok':False,'reason':'mcp_response_limit','message':'수집 후 export로 파일을 사용하거나 페이지 크기를 줄이세요.','request_id':data.get('request_id')}
-                    encoded=json.dumps(data,ensure_ascii=False)
-                output={'jsonrpc':'2.0','id':identifier,'result':{'content':[{'type':'text','text':encoded}],'structuredContent':data,'isError':data.get('ok') is False}}
+                output=tool_response(identifier, data)
         else:
             output=error(identifier,-32601,'Method not found')
-        print(json.dumps(output,ensure_ascii=False),file=stdout,flush=True)
+        stdout.write(response_line(output))
+        stdout.flush()
